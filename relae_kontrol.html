@@ -31,7 +31,7 @@
       padding: 4px;
     }
 
-    /* ── Øverste statuslinje ─-─ */
+    /* ── Øverste statuslinje ── */
     #topbar {
       flex: 0 0 auto;
       display: flex;
@@ -147,8 +147,12 @@
   const CHAR_STAT_UUID = '12345678-1234-1234-1234-123456789ab2';
   // ────────────────────────────────────────────────────────────
 
-  let bleDevice = null;
-  let ctrlChar  = null;
+  let bleDevice        = null;
+  let ctrlChar         = null;
+  let heartbeatTimer   = null;
+
+  const HEARTBEAT_CMD      = new Uint8Array([0x10]);   // matcher CMD_HEARTBEAT i firmware
+  const HEARTBEAT_INTERVAL = 1000;                     // ms — skal være < BLE_TIMEOUT_MS (3000)
 
   const overlay    = document.getElementById('connect-overlay');
   const connDot    = document.getElementById('conn-dot');
@@ -158,11 +162,32 @@
   const btn2       = document.getElementById('btn2');
 
   function setConnected(connected, name = '') {
-    connDot.className   = connected ? 'connected' : 'disconnected';
+    connDot.className     = connected ? 'connected' : 'disconnected';
     connLabel.textContent = connected ? 'Forbundet' : 'Ikke forbundet';
     devName.textContent   = name;
-    overlay.className   = connected ? 'hidden' : '';
+    overlay.className     = connected ? 'hidden' : '';
     btn1.disabled = btn2.disabled = !connected;
+
+    if (connected) {
+      // Start heartbeat — send 0x10 til ESP32 hvert sekund
+      heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL);
+    } else {
+      // Stop heartbeat ved afbrudt forbindelse
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+      // Nulstil knapper til INAKTIV så UI afspejler failsafe-tilstand
+      updateButton(1, false);
+      updateButton(2, false);
+    }
+  }
+
+  async function sendHeartbeat() {
+    if (!ctrlChar) return;
+    try {
+      await ctrlChar.writeValueWithoutResponse(HEARTBEAT_CMD);
+    } catch(e) {
+      console.warn('Heartbeat fejl:', e);
+    }
   }
 
   function updateButton(num, active) {
