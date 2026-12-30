@@ -1,5 +1,7 @@
-<!DOCTYPE html>
-<!-- test_charge.html version 02 — bruges med test_charge_01.ino
+<!-- test_charge_04.html — version 04 (30 dec 2026) — hører sammen med test_charge_04.ino
+     Uploades til GitHub under navnet test_charge.html
+
+     VERSIONSHISTORIK
      ÆNDRINGER i version 02 (29 dec 2026):
      1. Søger efter service-UUID i stedet for navnet, da iPhone kan huske et gammelt navn.
      2. Viser fejlteksten på skærmen, hvis forbindelsen mislykkes.
@@ -7,7 +9,11 @@
      1. Status modtages med addEventListener (Bluefy).
      2. Status læses én gang lige efter forbindelsen.
      3. Afbrydelse opdages med addEventListener.
+     ÆNDRINGER i version 04 (30 dec 2026):
+     1. Navn og version på første linje, fælles nummer med firmwaren.
+     2. Skærmen viser "Test-Charge 04". Funktionen er uændret.
 -->
+<!DOCTYPE html>
 <html lang="da">
 <head>
 <meta charset="UTF-8">
@@ -38,7 +44,7 @@ button:disabled { opacity:.45; }
 </head>
 <body>
 <div id="app">
-  <div id="top"><span id="conn">Ikke forbundet</span><span>Test-Charge 03</span></div>
+  <div id="top"><span id="conn">Ikke forbundet</span><span>Test-Charge 04</span></div>
   <div class="row">
     <button class="sw" id="s0" disabled>Relæ 1</button>
     <button class="sw" id="s1" disabled>Relæ 2</button>
