@@ -3,6 +3,10 @@
      ÆNDRINGER i version 02 (29 dec 2026):
      1. Søger efter service-UUID i stedet for navnet, da iPhone kan huske et gammelt navn.
      2. Viser fejlteksten på skærmen, hvis forbindelsen mislykkes.
+     ÆNDRINGER i version 03 (30 dec 2026):
+     1. Status modtages med addEventListener (Bluefy).
+     2. Status læses én gang lige efter forbindelsen.
+     3. Afbrydelse opdages med addEventListener.
 -->
 <html lang="da">
 <head>
@@ -34,7 +38,7 @@ button:disabled { opacity:.45; }
 </head>
 <body>
 <div id="app">
-  <div id="top"><span id="conn">Ikke forbundet</span><span>Test-Charge 02</span></div>
+  <div id="top"><span id="conn">Ikke forbundet</span><span>Test-Charge 03</span></div>
   <div class="row">
     <button class="sw" id="s0" disabled>Relæ 1</button>
     <button class="sw" id="s1" disabled>Relæ 2</button>
@@ -106,6 +110,8 @@ function onStatus(v){
   render();
 }
 
+function onNotify(e){ onStatus(e.target.value); }
+
 function disconnected(){
   clearInterval(timer); ctrl=null; flags=0; editing=-1;
   $('conn').textContent='Ikke forbundet';
@@ -119,17 +125,18 @@ async function connectBLE(){
   try{
     $('conn').textContent='Søger…';
     device=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]});
-    device.ongattserverdisconnected=disconnected;
+    device.addEventListener('gattserverdisconnected',disconnected);
     const service=await (await device.gatt.connect()).getPrimaryService(SERVICE);
     ctrl=await service.getCharacteristic(CTRL);
     const stat=await service.getCharacteristic(STAT);
     await stat.startNotifications();
-    stat.oncharacteristicvaluechanged=e=>onStatus(e.target.value);
+    stat.addEventListener('characteristicvaluechanged',onNotify);
     clearInterval(timer);
     timer=setInterval(()=>send([0x10]),1000);   // heartbeat
     $('conn').textContent='Forbundet';
     $('overlay').style.display='none';
     render();
+    onStatus(await stat.readValue());   // nuværende status ved opstart
   }catch(e){ console.error(e); disconnected(); $('conn').textContent='Fejl: '+e.message; }
 }
 </script>
