@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<!-- test_charge.html version 01 — bruges med test_charge_01.ino -->
+<html lang="da">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Test-Charge</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body { height:100%; overflow:hidden; background:#111; color:#fff; font-family:-apple-system,sans-serif; }
+#app { display:flex; flex-direction:column; height:100dvh; gap:6px; padding:max(6px,env(safe-area-inset-top)) 6px 6px; }
+#top { display:flex; justify-content:space-between; font-size:.85rem; color:#aaa; padding:4px 8px; }
+.row { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+button { border:none; border-radius:14px; color:#fff; font:inherit; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+button:disabled { opacity:.45; }
+.sw { height:90px; font-size:1.05rem; font-weight:700; background:#ef4444; }
+.sw.active { background:#22c55e; }
+.val { height:90px; background:#262b33; font-size:.95rem; }
+.val b { display:block; font-size:1.4rem; margin-top:4px; }
+#edit { display:none; grid-template-columns:1fr 1.4fr 1fr; gap:6px; }
+#edit button { height:110px; background:#2563eb; font-size:2.4rem; }
+#edit #ok { background:#262b33; font-size:1.3rem; }
+#step { height:56px; background:#262b33; font-size:1.1rem; }
+#meas { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+#mv { font-size:4rem; font-weight:700; font-variant-numeric:tabular-nums; }
+#state { color:#aaa; }
+#overlay { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; }
+#overlay button { background:#2563eb; padding:18px 40px; font-size:1.3rem; font-weight:600; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top"><span id="conn">Ikke forbundet</span><span>Test-Charge 01</span></div>
+  <div class="row">
+    <button class="sw" id="s0" disabled>Relæ 1</button>
+    <button class="sw" id="s1" disabled>Relæ 2</button>
+    <button class="sw" id="s2" disabled>PWM OFF</button>
+  </div>
+  <div class="row">
+    <button class="val" id="v0" disabled>puls width<b>–</b>µs</button>
+    <button class="val" id="v1" disabled>puls height<b>–</b>mV</button>
+    <button class="val" id="v2" disabled>puls off<b>–</b>µs</button>
+  </div>
+  <div id="edit"><button id="minus">−</button><button id="ok"></button><button id="plus">+</button></div>
+  <button id="step">Trin: 1</button>
+  <div id="meas"><div id="mv">–</div><div id="state">Målt spænding (V)</div></div>
+</div>
+<div id="overlay"><button onclick="connectBLE()">Forbind til TestCharge</button></div>
+<script>
+// ── UUID'er — skal matche firmware ──
+const SERVICE='12345678-1234-1234-1234-123456789c00';
+const CTRL='12345678-1234-1234-1234-123456789c01';
+const STAT='12345678-1234-1234-1234-123456789c02';
+const NAMES=['puls width','puls height','puls off'];
+const MIN=[1,0,10], MAX=[10000,24000,60000];
+const $=id=>document.getElementById(id);
+
+let device=null, ctrl=null, timer=null;
+let flags=0, values=[0,0,0];
+let editing=-1, draft=0, step=1;
+let queue=Promise.resolve();     // Web Bluetooth tåler kun én skrivning ad gangen
+
+function send(bytes){
+  queue=queue.then(()=>ctrl && ctrl.writeValueWithoutResponse(new Uint8Array(bytes)))
+             .catch(e=>console.warn('Skrivefejl:',e));
+}
+
+function render(){
+  [0,1,2].forEach(i=>{
+    const on=!!(flags&(1<<i));
+    $('s'+i).classList.toggle('active',on);
+    if(i===2) $('s2').textContent=on?'PWM ON':'PWM OFF';
+    $('v'+i).querySelector('b').textContent=ctrl?values[i]:'–';
+    $('s'+i).disabled=$('v'+i).disabled=!ctrl;
+  });
+  $('edit').style.display=editing<0?'none':'grid';
+  if(editing>=0) $('ok').innerHTML=NAMES[editing]+'<br><b>'+draft+'</b><br>OK';
+}
+
+[0,1,2].forEach(i=>{
+  // TÆND = 0x11/0x21/0x31, SLUK = 0x12/0x22/0x32
+  $('s'+i).onclick=()=>send([((i+1)<<4) | ((flags&(1<<i))?2:1)]);
+  $('v'+i).onclick=()=>{ editing=i; draft=values[i]; render(); };
+});
+function change(d){ draft=Math.min(MAX[editing],Math.max(MIN[editing],draft+d*step)); render(); }
+$('minus').onclick=()=>change(-1);
+$('plus').onclick=()=>change(1);
+$('ok').onclick=()=>{
+  const b=new DataView(new ArrayBuffer(6));
+  b.setUint8(0,0x40); b.setUint8(1,editing); b.setUint32(2,draft,true);
+  send(new Uint8Array(b.buffer));
+  editing=-1; render();
+};
+$('step').onclick=()=>{ step=step>=1000?1:step*10; $('step').textContent='Trin: '+step; };
+
+function onStatus(v){
+  if(v.byteLength<17) return;
+  flags=v.getUint8(0);
+  values=[v.getUint32(1,true), v.getUint32(9,true), v.getUint32(5,true)];
+  $('mv').textContent=(v.getInt32(13,true)/1000).toFixed(3).replace('.',',');
+  $('state').textContent=(flags&16)?'Fejl: ADS1115 svarer ikke':(flags&8)?'Lader (V)':'Målt spænding (V)';
+  render();
+}
+
+function disconnected(){
+  clearInterval(timer); ctrl=null; flags=0; editing=-1;
+  $('conn').textContent='Ikke forbundet';
+  $('mv').textContent='–';
+  $('overlay').style.display='flex';
+  render();
+}
+
+async function connectBLE(){
+  if(!navigator.bluetooth){ alert('Åbn siden i appen Bluefy.'); return; }
+  try{
+    $('conn').textContent='Søger…';
+    device=await navigator.bluetooth.requestDevice({filters:[{name:'TestCharge'}],optionalServices:[SERVICE]});
+    device.ongattserverdisconnected=disconnected;
+    const service=await (await device.gatt.connect()).getPrimaryService(SERVICE);
+    ctrl=await service.getCharacteristic(CTRL);
+    const stat=await service.getCharacteristic(STAT);
+    await stat.startNotifications();
+    stat.oncharacteristicvaluechanged=e=>onStatus(e.target.value);
+    clearInterval(timer);
+    timer=setInterval(()=>send([0x10]),1000);   // heartbeat
+    $('conn').textContent='Forbundet';
+    $('overlay').style.display='none';
+    render();
+  }catch(e){ console.error(e); disconnected(); }
+}
+</script>
+</body>
+</html>
