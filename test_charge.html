@@ -1,5 +1,9 @@
 <!DOCTYPE html>
-<!-- test_charge.html version 01 — bruges med test_charge_01.ino -->
+<!-- test_charge.html version 02 — bruges med test_charge_01.ino
+     ÆNDRINGER i version 02 (29 dec 2026):
+     1. Søger efter service-UUID i stedet for navnet, da iPhone kan huske et gammelt navn.
+     2. Viser fejlteksten på skærmen, hvis forbindelsen mislykkes.
+-->
 <html lang="da">
 <head>
 <meta charset="UTF-8">
@@ -9,7 +13,7 @@
 * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html,body { height:100%; overflow:hidden; background:#111; color:#fff; font-family:-apple-system,sans-serif; }
 #app { display:flex; flex-direction:column; height:100dvh; gap:6px; padding:max(6px,env(safe-area-inset-top)) 6px 6px; }
-#top { display:flex; justify-content:space-between; font-size:.85rem; color:#aaa; padding:4px 8px; }
+#top { position:relative; z-index:1; display:flex; justify-content:space-between; font-size:.85rem; color:#aaa; padding:4px 8px; }
 .row { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
 button { border:none; border-radius:14px; color:#fff; font:inherit; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
 button:disabled { opacity:.45; }
@@ -30,7 +34,7 @@ button:disabled { opacity:.45; }
 </head>
 <body>
 <div id="app">
-  <div id="top"><span id="conn">Ikke forbundet</span><span>Test-Charge 01</span></div>
+  <div id="top"><span id="conn">Ikke forbundet</span><span>Test-Charge 02</span></div>
   <div class="row">
     <button class="sw" id="s0" disabled>Relæ 1</button>
     <button class="sw" id="s1" disabled>Relæ 2</button>
@@ -114,7 +118,7 @@ async function connectBLE(){
   if(!navigator.bluetooth){ alert('Åbn siden i appen Bluefy.'); return; }
   try{
     $('conn').textContent='Søger…';
-    device=await navigator.bluetooth.requestDevice({filters:[{name:'TestCharge'}],optionalServices:[SERVICE]});
+    device=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]});
     device.ongattserverdisconnected=disconnected;
     const service=await (await device.gatt.connect()).getPrimaryService(SERVICE);
     ctrl=await service.getCharacteristic(CTRL);
@@ -126,7 +130,7 @@ async function connectBLE(){
     $('conn').textContent='Forbundet';
     $('overlay').style.display='none';
     render();
-  }catch(e){ console.error(e); disconnected(); }
+  }catch(e){ console.error(e); disconnected(); $('conn').textContent='Fejl: '+e.message; }
 }
 </script>
 </body>
