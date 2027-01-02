@@ -1,4 +1,4 @@
-<!-- test_charge_04.html — version 04 (30 dec 2026) — hører sammen med test_charge_04.ino
+<!-- test_charge_05.html — version 05 (1 jan 2027) — hører sammen med test_charge_05.ino
      Uploades til GitHub under navnet test_charge.html
 
      VERSIONSHISTORIK
@@ -12,6 +12,11 @@
      ÆNDRINGER i version 04 (30 dec 2026):
      1. Navn og version på første linje, fælles nummer med firmwaren.
      2. Skærmen viser "Test-Charge 04". Funktionen er uændret.
+     ÆNDRINGER i version 05 (1 jan 2027):
+     1. puls width og puls off vises og indstilles i ms.
+     2. Viser forsyning, batteri, V før, V efter, ladning pr. puls og middelstrøm.
+     3. Viser fejl fra firmwaren og "Tjek batteri".
+     4. Kondensatorens størrelse sættes i KONDENSATOR_UF.
 -->
 <!DOCTYPE html>
 <html lang="da">
@@ -38,26 +43,34 @@ button:disabled { opacity:.45; }
 #meas { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; }
 #mv { font-size:4rem; font-weight:700; font-variant-numeric:tabular-nums; }
 #state { color:#aaa; }
+#info { display:grid; grid-template-columns:1fr 1fr; gap:4px 18px; margin-top:10px; font-size:.95rem; color:#aaa; }
+#info b { color:#fff; font-variant-numeric:tabular-nums; }
 #overlay { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; }
 #overlay button { background:#2563eb; padding:18px 40px; font-size:1.3rem; font-weight:600; }
 </style>
 </head>
 <body>
 <div id="app">
-  <div id="top"><span id="conn">Ikke forbundet</span><span>Test-Charge 04</span></div>
+  <div id="top"><span id="conn">Ikke forbundet</span><span>Test-Charge 05</span></div>
   <div class="row">
     <button class="sw" id="s0" disabled>Relæ 1</button>
     <button class="sw" id="s1" disabled>Relæ 2</button>
     <button class="sw" id="s2" disabled>PWM OFF</button>
   </div>
   <div class="row">
-    <button class="val" id="v0" disabled>puls width<b>–</b>µs</button>
+    <button class="val" id="v0" disabled>puls width<b>–</b>ms</button>
     <button class="val" id="v1" disabled>puls height<b>–</b>mV</button>
-    <button class="val" id="v2" disabled>puls off<b>–</b>µs</button>
+    <button class="val" id="v2" disabled>puls off<b>–</b>ms</button>
   </div>
   <div id="edit"><button id="minus">−</button><button id="ok"></button><button id="plus">+</button></div>
   <button id="step">Trin: 1</button>
-  <div id="meas"><div id="mv">–</div><div id="state">Målt spænding (V)</div></div>
+  <div id="meas"><div id="mv">–</div><div id="state">Målt spænding (V)</div>
+    <div id="info">
+      <span>Forsyning <b id="sup">–</b></span><span>Batteri <b id="bat">–</b></span>
+      <span>V før <b id="vb">–</b></span><span>V efter <b id="va">–</b></span>
+      <span>Pr. puls <b id="q">–</b></span><span>Middel <b id="im">–</b></span>
+    </div>
+  </div>
 </div>
 <div id="overlay"><button onclick="connectBLE()">Forbind til TestCharge</button></div>
 <script>
@@ -66,7 +79,8 @@ const SERVICE='12345678-1234-1234-1234-123456789c00';
 const CTRL='12345678-1234-1234-1234-123456789c01';
 const STAT='12345678-1234-1234-1234-123456789c02';
 const NAMES=['puls width','puls height','puls off'];
-const MIN=[1,0,10], MAX=[10000,24000,60000];
+const MIN=[1,0,10], MAX=[100,24000,60000];
+const KONDENSATOR_UF=50000;     // RET til den monterede kondensator
 const $=id=>document.getElementById(id);
 
 let device=null, ctrl=null, timer=null;
@@ -107,12 +121,28 @@ $('ok').onclick=()=>{
 };
 $('step').onclick=()=>{ step=step>=1000?1:step*10; $('step').textContent='Trin: '+step; };
 
+const volt=mv=>(mv/1000).toFixed(2).replace('.',',')+' V';
+const tal=x=>x.toFixed(2).replace('.',',');
+
 function onStatus(v){
-  if(v.byteLength<17) return;
+  if(v.byteLength<20) return;
   flags=v.getUint8(0);
-  values=[v.getUint32(1,true), v.getUint32(9,true), v.getUint32(5,true)];
-  $('mv').textContent=(v.getInt32(13,true)/1000).toFixed(3).replace('.',',');
-  $('state').textContent=(flags&16)?'Fejl: ADS1115 svarer ikke':(flags&8)?'Lader (V)':'Målt spænding (V)';
+  const fejl=v.getUint8(1);
+  values=[v.getUint16(2,true), v.getUint16(6,true), v.getUint16(4,true)];
+  $('mv').textContent=(v.getInt16(8,true)/1000).toFixed(3).replace('.',',');
+  const foer=v.getInt16(14,true), efter=v.getInt16(16,true), periode=v.getUint16(18,true);
+  $('sup').textContent=volt(v.getInt16(10,true));
+  $('bat').textContent=volt(v.getInt16(12,true));
+  $('vb').textContent=foer?volt(foer):'–';
+  $('va').textContent=foer?volt(efter):'–';
+  const ladning=KONDENSATOR_UF*1e-6*Math.max(0,foer-efter)/1000;   // coulomb
+  $('q').textContent=foer?tal(ladning)+' C':'–';
+  $('im').textContent=periode?tal(ladning/(periode/1000))+' A':'–';
+  $('state').textContent=(flags&16)?'Fejl: ADS1115 svarer ikke'
+    :fejl===1?'Fejl: C1 nåede ikke målet på 5 s'
+    :fejl===2?'Fejl: Q1 ser kortsluttet ud'
+    :(flags&32)&&(flags&4)?'Tjek batteri'
+    :(flags&64)?'Puls (V)':(flags&8)?'Lader (V)':'Målt spænding (V)';
   render();
 }
 
